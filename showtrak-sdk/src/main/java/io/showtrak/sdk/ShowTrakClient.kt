@@ -71,7 +71,7 @@ class ShowTrakClient(context: Context) {
      * with the current state, on the calling thread; later calls arrive on
      * whichever thread changed the state.
      *
-     * Only one listener is held — registering a second replaces the first. A
+     * Only one listener is held - registering a second replaces the first. A
      * listener that captures an Activity or Fragment MUST be removed with
      * [removeStateListener] when that component is destroyed, or this SDK (which
      * outlives it) will keep it alive.
@@ -98,8 +98,8 @@ class ShowTrakClient(context: Context) {
 
     /**
      * Full teardown: disconnect, drop the listener and every event handler, and
-     * stop the background thread. Use this when the SDK is finished with — an
-     * app being torn down, or a test between cases — rather than [disconnect],
+     * stop the background thread. Use this when the SDK is finished with - an
+     * app being torn down, or a test between cases - rather than [disconnect],
      * which leaves the client ready to reconnect.
      *
      * This instance must not be reused afterwards. Callers going through the

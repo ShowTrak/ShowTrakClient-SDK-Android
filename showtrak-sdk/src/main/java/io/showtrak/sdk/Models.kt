@@ -47,7 +47,7 @@ data class EventOptions @JvmOverloads constructor(
     /**
      * The icon actually published to the server: the normalized [icon], or
      * [DEFAULT_ICON] when none was supplied. Not part of the data-class
-     * identity — it is derived from [icon].
+     * identity - it is derived from [icon].
      */
     internal val resolvedIcon: String
         get() = icon?.let { normalizeIconName(it) } ?: DEFAULT_ICON
@@ -107,7 +107,7 @@ enum class AckStatus {
  *
  * A handler that has not resolved within [EventOptions.timeoutMs] is resolved
  * for it as [AckStatus.RESOLVED_TIMEOUT]. Every method here is safe to call
- * from any thread, and every one is a no-op once the ack has resolved — so a
+ * from any thread, and every one is a no-op once the ack has resolved - so a
  * slow handler that eventually finishes cannot overwrite the timeout result.
  */
 interface Ack {
@@ -123,7 +123,7 @@ interface Ack {
     /**
      * Optionally report progress while the handler runs: the message replaces
      * the status text on this event's row in ShowTrak's execution view, leaving
-     * the progress bar alone. Entirely optional — an event that never calls it
+     * the progress bar alone. Entirely optional - an event that never calls it
      * behaves exactly as before.
      *
      * Messages are trimmed and capped at 255 characters (longer ones are cut,

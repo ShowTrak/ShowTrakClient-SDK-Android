@@ -67,7 +67,7 @@ object ShowTrak {
      * handler, and stop the SDK's background thread.
      *
      * This object outlives your Activities, so anything it holds that captures
-     * one — a state listener, an event handler — keeps that Activity alive
+     * one - a state listener, an event handler - keeps that Activity alive
      * until it is dropped. Call this (or [removeStateListener] plus
      * [unregisterAllEvents]) when the owning component is destroyed. A later
      * [connect] builds a fresh client, so this is safe to call and recover from.
@@ -92,7 +92,7 @@ object ShowTrak {
      * changed it, so marshal to the main thread before touching UI.
      *
      * Only one listener is held. Remove it with [removeStateListener] when the
-     * component that owns it is destroyed — see [release].
+     * component that owns it is destroyed - see [release].
      */
     @JvmStatic
     fun onStateChanged(listener: (ConnectionState) -> Unit) = requireClient().onStateChanged(listener)

@@ -117,7 +117,7 @@ Rules:
 - `icon` is optional; omit it and the event shows the default `terminal` glyph.
 - A handler that has not called `ack.success()` / `ack.error()` within
   `timeoutMs` is resolved as `RESOLVED_TIMEOUT`. Do slow work on your own
-  thread and report progress with `ack.feedback()` — see [Ack](#ack).
+  thread and report progress with `ack.feedback()` - see [Ack](#ack).
 
 ### unregisterEvent
 
@@ -135,7 +135,7 @@ override fun onDestroy() {
 ```
 
 `ShowTrak` is a process-wide singleton, so anything it holds that captures an
-Activity or Fragment — a state listener, an event handler — keeps that component
+Activity or Fragment - a state listener, an event handler - keeps that component
 alive after it is destroyed. `release()` performs a full teardown: it
 disconnects, drops the state listener and every event handler, and stops the
 SDK's background thread. A later `connect()` builds a fresh client, so this is
@@ -178,7 +178,7 @@ Notes:
   the UI thread before touching UI.
 - Only one listener is held; registering a second replaces the first.
 - A listener that captures an Activity or Fragment must be removed when that
-  component is destroyed — see [release](#release).
+  component is destroyed - see [release](#release).
 
 ### getStatus and metadata
 
@@ -228,7 +228,7 @@ Validation:
 
 Icons are optional in both directions. An event registered without one is
 published with the default `terminal` glyph, and a server built before icons
-existed ignores the field entirely — so upgrading either side alone is safe.
+existed ignores the field entirely - so upgrading either side alone is safe.
 
 ## Validation and Errors
 
@@ -253,7 +253,7 @@ Provided to each event handler:
 For `hasFeedback = false`, ack calls are harmless no-ops.
 
 Every method is safe to call from any thread, and every method is a no-op once
-the ack has resolved — a slow handler that finishes late cannot overwrite the
+the ack has resolved - a slow handler that finishes late cannot overwrite the
 result the timeout already reported.
 
 #### Progress feedback
@@ -284,10 +284,10 @@ rejected). Blank messages, calls after the ack has resolved, and calls on a
 
 #### AckStatus
 
-- `UNRESOLVED` — still running.
-- `RESOLVED_SUCCESS` — `success()` was called.
-- `RESOLVED_ERROR` — `error()` was called, or the handler threw.
-- `RESOLVED_TIMEOUT` — the handler ran past `EventOptions.timeoutMs`.
+- `UNRESOLVED` - still running.
+- `RESOLVED_SUCCESS` - `success()` was called.
+- `RESOLVED_ERROR` - `error()` was called, or the handler threw.
+- `RESOLVED_TIMEOUT` - the handler ran past `EventOptions.timeoutMs`.
 
 A handler that has not resolved within `timeoutMs` is resolved for it, and the
 timeout is reported to the server so the operator sees the event fail rather
