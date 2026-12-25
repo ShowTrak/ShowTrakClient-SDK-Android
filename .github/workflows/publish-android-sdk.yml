@@ -1,5 +1,17 @@
 name: Publish Android SDK
 
+# Publishes the SDK when a v*.*.* tag is pushed, or by hand (a dry run unless
+# asked otherwise). Three jobs run in order, and each one waits for the last:
+#
+#   version   works out what this run is, and refuses a version that must not
+#             go out
+#   check     the same checks as CI (ci.yml), on the commit being published
+#   publish   builds, signs and uploads
+#
+# A Maven Central release is permanent: a version can never be replaced or
+# withdrawn. So everything that can be checked is checked before the publish
+# job starts.
+
 on:
   workflow_dispatch:
     inputs:
@@ -29,12 +41,142 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 jobs:
-  publish:
+  version:
+    name: Version
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      dry_run: ${{ steps.version.outputs.dry_run }}
+      central: ${{ steps.version.outputs.central }}
+      packages: ${{ steps.version.outputs.packages }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Resolve and check the release version
+        id: version
+        shell: bash
+        # The inputs reach the script through the environment, as data, so
+        # nothing typed into the form is ever run as part of the script.
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_TARGETS: ${{ inputs.targets }}
+        run: |
+          fail() {
+            echo "::error::$* Nothing was published."
+            exit 1
+          }
+
+          # A tag push is always a full release. A manual run does what its
+          # inputs say, whichever branch or tag it is started from; choosing a
+          # single destination is how a half-failed release gets finished.
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+            DRY_RUN="false"
+            TARGETS="both"
+          else
+            VERSION="$INPUT_VERSION"
+            DRY_RUN="$INPUT_DRY_RUN"
+            TARGETS="$INPUT_TARGETS"
+          fi
+
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z]+)*$ ]]; then
+            fail "\"$VERSION\" is not a valid version: expected something like 1.4.0 or 1.4.0-rc.1."
+          fi
+
+          # Anything but an explicit "false" must never count as a real release.
+          if [[ "$DRY_RUN" != "true" && "$DRY_RUN" != "false" ]]; then
+            fail "dry_run must be true or false, not \"$DRY_RUN\"."
+          fi
+
+          case "$TARGETS" in
+            both) CENTRAL="true"; PACKAGES="true" ;;
+            central) CENTRAL="true"; PACKAGES="false" ;;
+            packages) CENTRAL="false"; PACKAGES="true" ;;
+            *) fail "Invalid targets: \"$TARGETS\"." ;;
+          esac
+
+          GROUP="$(sed -n 's/^GROUP=//p' gradle.properties)"
+          ARTIFACT="$(sed -n 's/^POM_ARTIFACT_ID=//p' gradle.properties)"
+          DECLARED="$(sed -n 's/^VERSION_NAME=//p' gradle.properties)"
+          if [[ -z "$GROUP" || -z "$ARTIFACT" || -z "$DECLARED" ]]; then
+            fail "Could not read GROUP, POM_ARTIFACT_ID and VERSION_NAME from gradle.properties."
+          fi
+          COORDINATES="${GROUP}:${ARTIFACT}:${VERSION}"
+
+          # The build publishes whichever version it is handed (-PVERSION_NAME),
+          # so without this a release can go out under a number the repository
+          # does not carry: 1.0.0 to 1.0.2 were tagged while gradle.properties
+          # said 0.1.0-SNAPSHOT. A dry run uploads nothing, so it may rehearse
+          # any version.
+          if [[ "$DRY_RUN" == "false" && "$VERSION" != "$DECLARED" ]]; then
+            fail "This run would publish ${VERSION}, but gradle.properties at this commit says" \
+              "VERSION_NAME=${DECLARED}. Set VERSION_NAME to the version being released, commit," \
+              "and release from that commit."
+          fi
+
+          # Maven Central never accepts a version it already has, and the
+          # refusal comes late: after the build and the upload, from the
+          # Central Portal's own validation. One request for the version's
+          # public POM settles it here instead.
+          if [[ "$CENTRAL" == "true" ]]; then
+            POM="https://repo1.maven.org/maven2/${GROUP//.//}/${ARTIFACT}/${VERSION}/${ARTIFACT}-${VERSION}.pom"
+            STATUS="$(curl -sS -o /dev/null -w '%{http_code}' --retry 3 --max-time 20 "$POM")" || true
+            case "$STATUS" in
+              404)
+                echo "${COORDINATES} is not on Maven Central yet."
+                ;;
+              200)
+                fail "${COORDINATES} is already on Maven Central (${POM})." \
+                  "A released version is permanent and cannot be uploaded again." \
+                  "Release under a new version number, or run this workflow by hand with" \
+                  "targets set to packages to finish only the GitHub Packages half."
+                ;;
+              *)
+                fail "Could not tell whether ${COORDINATES} is already on Maven Central:" \
+                  "${POM} answered HTTP ${STATUS}. Run this again once Maven Central is reachable."
+                ;;
+            esac
+          fi
+
+          if [[ "$DRY_RUN" == "true" ]]; then
+            echo "::notice::Dry run of ${VERSION}: builds and signs the release, uploads nothing."
+          else
+            echo "::notice::Releasing ${VERSION} (Maven Central: ${CENTRAL}, GitHub Packages: ${PACKAGES})."
+          fi
+
+          {
+            echo "version=$VERSION"
+            echo "dry_run=$DRY_RUN"
+            echo "central=$CENTRAL"
+            echo "packages=$PACKAGES"
+          } >> "$GITHUB_OUTPUT"
+
+  # The checks CI runs on every push, run here on the commit being published.
+  # Reused, not copied, so the two can never drift apart.
+  check:
+    name: Checks
+    needs: version
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  publish:
+    name: Publish
+    # Without both of these nothing below runs: a refused version or a failed
+    # check leaves this job skipped.
+    needs: [version, check]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     env:
+      VERSION: ${{ needs.version.outputs.version }}
       ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
       ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
       ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.MAVEN_GPG_PRIVATE_KEY }}
@@ -55,61 +197,30 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Resolve release version
-        id: version
-        shell: bash
-        run: |
-          # A tag push is always a full release; a manual run may target one
-          # destination, which is how a half-failed release gets finished.
-          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
-            VERSION="${GITHUB_REF_NAME#v}"
-            DRY_RUN="false"
-            TARGETS="both"
-          else
-            VERSION="${{ github.event.inputs.version }}"
-            DRY_RUN="${{ github.event.inputs.dry_run }}"
-            TARGETS="${{ github.event.inputs.targets }}"
-          fi
-
-          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z]+)*$ ]]; then
-            echo "Invalid version: $VERSION" >&2
-            exit 1
-          fi
-
-          case "$TARGETS" in
-            both) CENTRAL="true"; PACKAGES="true" ;;
-            central) CENTRAL="true"; PACKAGES="false" ;;
-            packages) CENTRAL="false"; PACKAGES="true" ;;
-            *) echo "Invalid targets: $TARGETS" >&2; exit 1 ;;
-          esac
-
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "dry_run=$DRY_RUN" >> "$GITHUB_OUTPUT"
-          echo "central=$CENTRAL" >> "$GITHUB_OUTPUT"
-          echo "packages=$PACKAGES" >> "$GITHUB_OUTPUT"
-
+      # A dry run stops after this step, which builds and signs everything a
+      # release would upload and puts it in the runner's own Maven repository.
       - name: Validate release build
         run: >-
           ./gradlew
           :showtrak-sdk:assembleRelease
           :showtrak-sdk:publishToMavenLocal
-          -PVERSION_NAME=${{ steps.version.outputs.version }}
+          -PVERSION_NAME="$VERSION"
           --stacktrace
 
       - name: Publish to Maven Central
-        if: steps.version.outputs.dry_run != 'true' && steps.version.outputs.central == 'true'
+        if: needs.version.outputs.dry_run == 'false' && needs.version.outputs.central == 'true'
         run: >-
           ./gradlew
           publishAndReleaseToMavenCentral
-          -PVERSION_NAME=${{ steps.version.outputs.version }}
+          -PVERSION_NAME="$VERSION"
           --stacktrace
 
       - name: Publish to GitHub Packages
-        if: steps.version.outputs.dry_run != 'true' && steps.version.outputs.packages == 'true'
+        if: needs.version.outputs.dry_run == 'false' && needs.version.outputs.packages == 'true'
         run: >-
           ./gradlew
           :showtrak-sdk:publishMavenPublicationToGitHubPackagesRepository
-          -PVERSION_NAME=${{ steps.version.outputs.version }}
+          -PVERSION_NAME="$VERSION"
           --stacktrace
       # publishAndReleaseToMavenCentral only hands the bundle to the Sonatype
       # Central Portal and returns; validation, publishing and the sync to
@@ -117,10 +228,9 @@ jobs:
       # the artifact is still unresolvable - or never appears at all, because a
       # deployment that fails validation does so silently, long after the run.
       - name: Wait for Maven Central
-        if: steps.version.outputs.dry_run != 'true' && steps.version.outputs.central == 'true'
+        if: needs.version.outputs.dry_run == 'false' && needs.version.outputs.central == 'true'
         shell: bash
         env:
-          VERSION: ${{ steps.version.outputs.version }}
           TIMEOUT_SECONDS: '2700'
         run: |
           GROUP="$(sed -n 's/^GROUP=//p' gradle.properties)"
