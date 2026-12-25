@@ -177,12 +177,6 @@ jobs:
       packages: write
     env:
       VERSION: ${{ needs.version.outputs.version }}
-      ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
-      ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
-      ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.MAVEN_GPG_PRIVATE_KEY }}
-      ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
-      ORG_GRADLE_PROJECT_gprUser: ${{ github.actor }}
-      ORG_GRADLE_PROJECT_gprToken: ${{ secrets.GITHUB_TOKEN }}
 
     steps:
       - name: Check out repository
@@ -197,9 +191,14 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      # A dry run stops after this step, which builds and signs everything a
-      # release would upload and puts it in the runner's own Maven repository.
+      # Each step below is given only the secrets it needs, and the Maven
+      # Central credentials exist in the one step that uploads there. A dry run
+      # stops after this step, which builds and signs everything a release
+      # would upload and puts it in the runner's own Maven repository.
       - name: Validate release build
+        env:
+          ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.MAVEN_GPG_PRIVATE_KEY }}
+          ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
         run: >-
           ./gradlew
           :showtrak-sdk:assembleRelease
@@ -209,6 +208,11 @@ jobs:
 
       - name: Publish to Maven Central
         if: needs.version.outputs.dry_run == 'false' && needs.version.outputs.central == 'true'
+        env:
+          ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.MAVEN_GPG_PRIVATE_KEY }}
+          ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
         run: >-
           ./gradlew
           publishAndReleaseToMavenCentral
@@ -217,6 +221,11 @@ jobs:
 
       - name: Publish to GitHub Packages
         if: needs.version.outputs.dry_run == 'false' && needs.version.outputs.packages == 'true'
+        env:
+          ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.MAVEN_GPG_PRIVATE_KEY }}
+          ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
+          ORG_GRADLE_PROJECT_gprUser: ${{ github.actor }}
+          ORG_GRADLE_PROJECT_gprToken: ${{ secrets.GITHUB_TOKEN }}
         run: >-
           ./gradlew
           :showtrak-sdk:publishMavenPublicationToGitHubPackagesRepository
