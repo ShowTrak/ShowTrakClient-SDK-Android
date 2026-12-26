@@ -172,6 +172,12 @@ jobs:
     # check leaves this job skipped.
     needs: [version, check]
     runs-on: ubuntu-latest
+    # A dry run takes under two minutes and a release a few more, and then
+    # comes the wait for Maven Central, which gives up by itself after 45
+    # minutes and says where to look. This is longer than all of that together,
+    # so it only ever ends a step that hangs. Without it GitHub lets a job run
+    # for six hours.
+    timeout-minutes: 75
     permissions:
       contents: read
       packages: write
